@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 logger = logging.getLogger("hit_rate_egolife")
 
 CLIP_SECONDS = 30
+EGOLIFE_FPS = 20  # FF in DHHMMSSFF is the frame within the second.
 RETRIEVED_SPAN = re.compile(
     r"\[DAY\s*(\d+)\s+(\d{1,2}):(\d{2}):(\d{2})\s*-\s*DAY\s*(\d+)\s+(\d{1,2}):(\d{2}):(\d{2})\]",
     re.IGNORECASE,
@@ -84,11 +85,18 @@ def clip_spans(segments: List[Dict[str, Any]]) -> List[Tuple[int, int]]:
 def locate(timestamp: int, spans: List[Tuple[int, int]]) -> Tuple[Tuple[int, int], bool]:
     """The clip holding ``timestamp``, or the nearest one. Second element is
     True when the timestamp fell in a gap between clips."""
+    # Packed DHHMMSSFF values sort chronologically, but subtraction across
+    # minute, hour and day boundaries requires a linear time scale.
+    def frame_index(value: int) -> int:
+        return to_seconds(value) * EGOLIFE_FPS + value % 100
+
+    target = frame_index(timestamp)
     nearest, best = None, None
     for start, end in spans:
         if start <= timestamp <= end:
             return (start, end), False
-        distance = start - timestamp if timestamp < start else timestamp - end
+        edge = start if timestamp < start else end
+        distance = abs(frame_index(edge) - target)
         if best is None or distance < best:
             nearest, best = (start, end), distance
     return nearest, True
